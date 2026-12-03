@@ -110,33 +110,25 @@ discrete logarithm problem in secp256k1 is not an EC signature check.
 ### EC disabling
 
 Validation of a P2TRv2 spend depends on whether *EC disabling* is in effect for the block that contains the spending
-transaction.
-
-This document does not define when EC disabling is in effect. An implementation of this document alone treats it as
-not in effect for any block. A separate consensus change, called a *disabling mechanism* here, defines the blocks for
-which it is in effect. See "Requirements for companion proposals".
+transaction. This document does not define when that is the case. A separate consensus change, called a *disabling
+mechanism* here, defines the blocks for which EC disabling is in effect (see "Requirements for companion proposals").
+An implementation of this document alone treats it as not in effect for any block.
 
 ### Validation before EC disabling
 
 While EC disabling is not in effect, a P2TRv2 spend is validated exactly as BIP 341 specifies for a witness version 1
-output with a 32-byte witness program, with witness version 2 in place of witness version 1. Nothing else changes. In
-particular:
+output with a 32-byte witness program, with witness version 2 in place of witness version 1 and with the witness
+program as the taproot output key *q*. Nothing else changes. In particular:
 
-* The script validation rules and the signature validation rules of BIP 341 apply, with the witness program as the
-  taproot output key *q*. This includes the handling of the annex, key path spending, the control block and the
-  verification of the taproot output key against the taproot internal key and the script tree.
 * The common signature message `SigMsg()`, the tagged hashes (`TapLeaf`, `TapBranch`, `TapTweak`, `TapSighash`) and the
   sighash epoch `0x00` are unchanged. The signature message commits to the scriptPubKey of the output being spent, or
   of all outputs being spent, and therefore to the witness version.
 * A script path spend with leaf version `0xc0` is validated as specified in BIP 342. BIP 342 limits itself to taproot
   spends with witness version 1. For the purposes of this document a P2TRv2 spend meets that condition, and all of
-  BIP 342 applies unchanged: script execution, the rules for signature opcodes, the common signature message extension
-  and the resource limits.
-* For a script path spend with any other leaf version, no script rules apply. The spend is valid once the control
-  block has been verified, as in BIP 341.
-* Script rules are shared with witness version 1. A consensus change to the validation of script path spends of
-  witness version 1 outputs applies in the same way to P2TRv2 spends, unless that change specifies otherwise. Examples
-  are a change that assigns rules to a leaf version, redefines an `OP_SUCCESSx` opcode or defines a public key type.
+  BIP 342 applies unchanged.
+* Script rules are shared with witness version 1. A consensus change to the validation of script path spends of witness
+  version 1 outputs applies in the same way to P2TRv2 spends, unless that change specifies otherwise. Examples are a
+  change that assigns rules to a leaf version, redefines an `OP_SUCCESSx` opcode or defines a public key type.
 
 ### Validation after EC disabling
 
@@ -207,11 +199,10 @@ P2TRv2 outputs are constructed and spent as described in "Constructing and spend
 one exception. BIP 341 recommends that an output without script spending conditions commit to an unspendable script
 path. Such an output cannot be spent after EC disabling. A wallet SHOULD give every P2TRv2 output at least one script
 path that remains valid after EC disabling and that only the owner can satisfy. In practice this is a leaf with a PQ
-signature check, which requires a PQ signature opcode to be deployed.
+signature check.
 
-A leaf that is meant to be used after EC disabling MUST NOT require an EC signature. In particular, such a leaf MUST
-NOT require both an EC signature and a PQ signature, as a multisignature script with keys of both kinds would. A leaf
-of that kind becomes unspendable when EC disabling takes effect. Spending conditions that differ in the kind of
+A leaf that is meant to be used after EC disabling MUST NOT require an EC signature, not even together with a PQ
+signature, as a multisignature script with keys of both kinds would. Spending conditions that differ in the kind of
 signature belong in separate leaves.
 
 A leaf that uses an `OP_SUCCESSx` opcode, a leaf version or a public key type before rules are assigned to it can be
@@ -229,181 +220,135 @@ document. They are a substantial part of the work of adopting the output type.
 ## Rationale
 
 **Why a new witness version instead of adding PQ signature opcodes to Taproot?** Disabling the key path of existing
-Taproot outputs would destroy coins whose owners did not agree to it. A separate output type turns that into a choice
-made by each owner: its version number signals that the owner consents to a later disabling of the EC spending paths
-([1][corallo2024], [2][nick2026]). Output types can be [classified][wuille0616] by when EC is expected to be disabled
-in them: never, as in P2MR; later, as in P2TRv2; or from the start, as in an output type without EC. In a type of the
-first kind, disabling EC after all [would be confiscatory][wuille0610], because its users were told to expect the
-opposite. A type of the third kind gives up the efficiency of EC signatures from the first day. The type in between
-avoids both: its users agree to the disabling in advance, and they keep the efficiency of EC signatures until it takes
-effect.
+Taproot outputs would destroy coins whose owners did not agree to it. The version number of a separate output type
+signals that the owner consents to a later disabling of the EC spending paths ([1][corallo2024], [2][nick2026]). Output
+types can be [classified][wuille0616] by when EC is expected to be disabled in them: never, as in P2MR; later, as in
+P2TRv2; or from the start. Disabling EC in a type of the first kind [would be confiscatory][wuille0610]. A type of the
+third kind gives up the efficiency of EC signatures from the first day. The type in between avoids both.
 
 **Why not an output type that uses PQ signatures from the start?** P2TRv2 needs a PQ signature scheme anyway, so an
-output type could also use that scheme alone and leave EC out. Its outputs would have no EC key for a CRQC to attack,
-so they would be safe without EC ever being disabled. P2TRv2 cannot offer that. The price is that every spend needs a
-PQ signature, from the first day. In the two PQ signature standards that NIST published in 2024, a public key and a
-signature together take at least 3,732 bytes with ML-DSA ([FIPS 204][fips204]) and at least 7,888 bytes with SLH-DSA
-([FIPS 205][fips205]), against 96 bytes for BIP 340. Neither standard specifies a way to derive public keys without the
-private key, to aggregate keys, or to produce threshold or adaptor signatures, all of which exist for BIP 340 keys. In
-P2TRv2 the PQ spending path is a leaf that takes no block space until it is used, so its owner pays that price only
-when the leaf is used, and nobody has to use it before EC is disabled. An output type without EC can exist alongside
-this one.
+output type could use that scheme alone and leave EC out. Its outputs would be safe without EC ever being disabled,
+which P2TRv2 cannot offer. The price is a PQ signature in every spend, from the first day. In the two PQ signature
+standards that NIST published in 2024, a public key and a signature together take at least 3,732 bytes with ML-DSA
+([FIPS 204][fips204]) and at least 7,888 bytes with SLH-DSA ([FIPS 205][fips205]), against 96 bytes for BIP 340.
+Neither standard specifies a way to derive public keys without the private key, to aggregate keys, or to produce
+threshold or adaptor signatures, all of which exist for BIP 340 keys. In P2TRv2 nobody pays that price before EC is
+disabled. An output type without EC can exist alongside this one.
 
-**Why are the rules identical to Taproot?** The purpose is to minimize what stands in the way of adoption. A key path
-spend costs the same 64-byte signature as in Taproot. The [comparison of output types][delving2749-1] lists 128 bytes
-for the same spend from P2MR and 96 bytes with public key recovery. Unlike variants that hash the output key or
-recover it from the signature, P2TRv2 uses BIP 340 unmodified, keeps batch verification possible, and
-[keeps constructions][delving2603-27] that work with the public key in the output, such as ring signatures for proofs
-of reserves. The price is paid after EC disabling, when every spend still reveals a 32-byte taproot internal key that
-an output type without a key path would not need. This document optimizes for the time before EC disabling. An output
-type optimized for the time after it [can be added separately][wuille0616].
+**Why are the rules identical to Taproot?** To minimize what stands in the way of adoption. A key path spend costs the
+same 64-byte signature as in Taproot. The [comparison of output types][delving2749-1] lists 128 bytes for the same
+spend from P2MR and 96 bytes with public key recovery. P2TRv2 uses BIP 340 unmodified, keeps batch verification
+possible, and [keeps constructions][delving2603-27] that work with the public key in the output, such as ring
+signatures for proofs of reserves. The signature message is reused as well. A signature cannot be replayed between a
+Taproot output and a P2TRv2 output with the same key, because the message commits to the scriptPubKey of the output
+being spent. The price is paid after EC disabling, when every spend still reveals a 32-byte taproot internal key that
+an output type without a key path would not need. An output type optimized for that time
+[can be added separately][wuille0616].
 
-**Why do script path spends follow the rules of witness version 1?** A new output type that reuses the script tree of
-BIP 341 has to say which script rules apply, because BIP 342 by its own terms applies only to witness version 1. The
-[same question][delving2170-8] arose for BIP 360. This document answers it by taking over the semantics of the script
-tree as a whole: the rules of BIP 342 for leaves of version `0xc0`, and any script semantics that are added later.
-BIP 341 likewise notes that leaf versions should be shared amongst witness versions. Sharing the rules keeps a leaf
-from being protected by a signature in a Taproot output and spendable by anyone in a P2TRv2 output. It also means that
-EC signature checks may be added to P2TRv2 by proposals that do not mention it. [BIP 118][bip118] would define public
-key types that are validated with BIP 340, and [BIP 348][bip348] an opcode that validates BIP 340 signatures. The
-definition of an EC signature check covers such additions.
+**Why do script path spends follow the rules of witness version 1?** BIP 342 by its own terms applies only to witness
+version 1, so a new output type that reuses the script tree has to say which script rules apply. The
+[same question][delving2170-8] arose for BIP 360. This document takes over the semantics of the script tree as a whole,
+including script semantics that are added later. BIP 341 likewise notes that leaf versions should be shared amongst
+witness versions. Sharing keeps a leaf from being protected by a signature in a Taproot output and spendable by anyone
+in a P2TRv2 output. It also means that proposals that do not mention P2TRv2 can add EC signature checks to it, as
+[BIP 118][bip118] and [BIP 348][bip348] would. The definition of an EC signature check covers such additions.
 
-**Why is EC disabling defined here, without a mechanism that triggers it?** An expectation alone is weak. Without
-confidence that EC disabling will happen, it is unclear what protection the output type offers, and a proposal that
-removes its own spending paths at a later time should come with at least one mechanism that does so
-([objection][sjors0626]). This document does not dispute that: it is not meant to be deployed without a mechanism (see
-"Deployment"). It separates the documents for two reasons. The effect of EC disabling has to be the same whatever
-triggers it, be it a tripwire, a lockdown by miners or a later soft fork, so it is defined once, in the document that
-specifies the output type. And the mechanisms have open design questions of their own. Some of them can be
-[introduced later][delving2749-2], as long as [at least one][delving2749-23] is part of the initial deployment.
+**Why does this document define neither a disabling mechanism nor a PQ signature opcode?** P2TRv2 needs both and is not
+meant to be deployed without them (see "Deployment"). An expectation of EC disabling alone is weak, and a proposal that
+removes its own spending paths later should come with at least one mechanism that does so ([objection][sjors0626]).
+They are separate documents because each can be reviewed on its own and because [BIP 3][bip3] recommends splitting
+proposals into components. The mechanisms have open design questions of their own. Some of them can be
+[introduced later][delving2749-2], as long as [at least one][delving2749-23] is part of the initial deployment. A PQ
+signature opcode is needed [whichever output type is chosen][corallo0410].
 
 **Why are signature checks in scripts disabled, and not only the key path?** Because public keys used in scripts can be
 shared and reused just like key path keys. A leaf that checks a signature for a known EC public key is as exposed to a
-CRQC as the key path. If only the key path were disabled, owners would have to keep the keys in their scripts secret,
-and the goal of letting users keep sharing public keys would be missed. EC disabling therefore
-[covers all use of EC][wuille0626] within the output type: key path spending, and every execution of a signature opcode
-with a non-empty signature for an EC public key.
+CRQC as the key path. If only the key path were disabled, owners would have to keep the keys in their scripts secret.
+EC disabling therefore [covers all use of EC][wuille0626] within the output type.
 
-**Why does a script fail when it checks an EC signature and a PQ signature with separate opcodes?** The rule of this
-document is that no EC signature check passes after EC disabling, without exception. An [alternative][conduition0626]
-is to fail only those spends that execute EC signature checks without any PQ signature check, so that a script which
-requires both kinds of signature stays spendable. Such a script would keep working, but not as its author intended.
-Once discrete logarithms can be computed, its EC signature can be forged and only the PQ signature still protects the
-output. A script in which two parties have to sign, one with each kind of key, has then become a script in which one
-party signs. A rule that keeps the script alive keeps the appearance of a property that is gone. It would also make the
-effect of EC disabling depend on what else a script executes, and on the definition of a PQ signature check. The rule
-chosen here depends on neither. Where a combination of EC and PQ security is wanted, it belongs in a single opcode, so
-that the level of security is a property of the consensus rules and not of individual scripts.
+**Why does a script fail when it checks an EC signature and a PQ signature with separate opcodes?** No EC signature
+check passes after EC disabling, without exception. An [alternative][conduition0626] is to fail only those spends that
+execute EC signature checks without any PQ signature check, so that a script which requires both kinds of signature
+stays spendable. Such a script would keep working, but not as its author intended: where two parties had to sign, one
+with each kind of key, one party would be enough. The alternative would also make the effect of EC disabling depend on
+what else a script executes. Where a combination of EC and PQ security is wanted, it belongs in a single opcode. Such a
+check cannot be satisfied by someone who can compute discrete logarithms but cannot forge the PQ signature, so it is
+not an EC signature check.
 
-**Why are PQ signature checks expected to stay out of scripts that check EC signatures?** Under the rule above, a
-script that requires an EC signature and a PQ signature can be spent until EC disabling and never afterwards. Nothing
-warns its author, because the script passes every test that is run before EC disabling. A script that only offers the
-two as alternatives, in branches or in a threshold, stays spendable, but it is easy to get wrong: a spend fails as soon
-as it executes one EC signature check with a non-empty signature, whatever else it checks. The hazard is gone if such
-scripts cannot be written, which is what this document asks of proposals that add PQ signature checks (see
-"Requirements for companion proposals"). A leaf version of its own for scripts with PQ signature checks, without
-opcodes that check EC signatures, achieves it. The price is that a condition that accepts either an EC key or a PQ
-key cannot be written in one script. It is written as two leaves. BIP 341 calls that generally preferable to
-conditionals, and it reveals only the leaf that is used.
-
-**Why is a hybrid check in a single opcode not an EC signature check?** Such a check cannot be satisfied by someone
-who can compute discrete logarithms but cannot forge the PQ signature, so it does not need to be disabled. Excluding it
-keeps outputs that use it spendable after EC disabling.
+**Why are PQ signature checks expected to stay out of scripts that check EC signatures?** A script that requires both
+kinds of signature can be spent until EC disabling and never afterwards. Nothing warns its author, because the script
+passes every test that is run before EC disabling. The hazard is gone if such scripts cannot be written, for example
+with a leaf version for PQ signature checks that has no opcodes that check EC signatures. A condition that accepts
+either an EC key or a PQ key is then written as two leaves, which BIP 341 calls generally preferable to conditionals.
 
 **Why is a signature opcode with an empty signature not affected?** Because an empty signature is not a signature. In
-BIP 342 a signature opcode that is given the empty vector in place of a signature validates nothing and reports that
-the key did not sign: `OP_CHECKSIG` pushes an empty vector, `OP_CHECKSIGADD` leaves its counter unchanged and
-`OP_CHECKSIGVERIFY` fails. An `OP_CHECKSIGADD` threshold uses this for the keys that do not sign. There is no other way
-to leave a signature out, because a signature for a 32-byte public key that is neither empty nor valid makes the whole
-script fail. EC disabling is needed because a CRQC can produce a valid signature for a known public key. An empty
-signature gives an attacker nothing: anyone can supply one for any key, with or without a CRQC, and the spend is then
-valid only if the script is satisfied without that key. Nothing in that case relies on elliptic curve security, so
-there is nothing to disable, and the rules of BIP 342 for it stay as they are.
-
-**Why are public key types, `OP_SUCCESSx` opcodes and leaf versions without rules unaffected?** They are the upgrade
-mechanisms through which PQ signature checks are expected to be added, and they perform no elliptic curve check.
+BIP 342 a signature opcode that is given the empty vector validates nothing and reports that the key did not sign. An
+`OP_CHECKSIGADD` threshold uses this for the keys that do not sign. Anyone can supply an empty signature for any key,
+with or without a CRQC, and the spend is then valid only if the script is satisfied without that key. Nothing in that
+case relies on elliptic curve security, so there is nothing to disable.
 
 **Why is the control block still verified after EC disabling?** Script path spending reveals the taproot internal key
 and checks that the witness program commits to it and to the script. That check is the opening of a commitment, not a
-signature. Its binding property rests on the hash function and [holds against quantum attackers][ruffing2025], which
-is what makes it sound to disable the key path and keep the script path.
-
-**Why is the signature message unchanged?** Reusing it lets signers treat P2TRv2 exactly like Taproot. Signatures
-cannot be replayed between an output of witness version 1 and one of witness version 2 with the same key, because the
-signature message always commits to the scriptPubKey of the output being spent.
-
-**Why does this document not define a PQ signature opcode?** P2TRv2 needs one to be of use. It is left to a separate
-document because a PQ signature opcode is needed [whichever output type is chosen][corallo0410], because it can be
-reviewed independently, and because [BIP 3][bip3] recommends splitting proposals into components. P2TRv2 is not meant
-to be activated without one; see "Deployment".
+signature. Its binding property rests on the hash function and [holds against quantum attackers][ruffing2025], which is
+what makes it sound to disable the key path and keep the script path.
 
 **Why no other new features, such as cross-input signature aggregation?** A feature that makes the output type
 attractive for reasons other than PQ migration invites its use without a PQ spending path, which would undermine the
 expectation of EC disabling ([1][delving2749-32], [2][delving2749-37]). Features that change key path spending need
 [their own output type][delving2749-25] in any case.
 
-**Why witness version 2?** It is the next witness version after Taproot's. [BIP 360][bip360] and [BIP 460][bip460]
-also specify witness version 2 with a 32-byte witness program, so the number is provisional; see "Backward
-compatibility" and "Deployment".
+**Why witness version 2?** It is the next witness version after Taproot's. The number is provisional; see "Backward
+compatibility".
 
 **Is an output type acceptable whose protection depends on a later consensus change?** This is the main objection to
 P2TRv2 ([1][delving2603-32], [2][heilman0212]). Its protection rests on EC being disabled in time, which is a decision
-that the network has yet to make and not a property of cryptography. An output type that hides its keys asks for no
-such trust. This document does not remove the objection. What can be said in reply is that all continued use of EC,
-while a CRQC becomes more probable, depends on someone judging when EC is to be considered vulnerable
-([discussion][delving2749-2]). With an output type that hides its keys the owner can make that judgement, under the
-restrictions described in "Motivation". With P2TRv2 the owner leaves it to the network. Those who want to make it
-themselves are served by an output type that hides its keys, which can exist alongside this one.
+that the network has yet to make and not a property of cryptography. This document does not remove the objection. The
+reply is that all continued use of EC, while a CRQC becomes more probable, depends on someone judging when EC is to be
+considered vulnerable ([discussion][delving2749-2]). With an output type that hides its keys the owner makes that
+judgement, under the restrictions described in "Motivation". With P2TRv2 the owner leaves it to the network. The two
+kinds of output type can exist alongside each other.
 
 **Related work.** [BIP 360][bip360] specifies P2MR, which removes the key path. [BIP 460][bip460] specifies signature
-aggregation for witness version 2 key path spends. [P2Q][p2q], a draft by Casey Rodarmor that has not been submitted
-to the BIPs repository, specifies a Taproot copy on witness version 3 with a future disabling of key path spends only.
+aggregation for witness version 2 key path spends. [P2Q][p2q], a draft by Casey Rodarmor that has not been submitted to
+the BIPs repository, specifies a Taproot copy on witness version 3 with a future disabling of key path spends only.
 
 ## Backward compatibility
 
 Nodes that do not implement this proposal treat witness version 2 outputs as anyone-can-spend, as specified in BIP 141
 for unknown witness versions. Every spend that is invalid under this proposal is valid for such nodes, so the proposal
-can be deployed as a soft fork. Depending on their policy settings, such nodes might not relay transactions that
-spend witness version 2 outputs or include them in blocks. The rules that apply after EC disabling only make spends
-invalid that are valid before it, so a disabling mechanism can be deployed as a soft fork as well.
+can be deployed as a soft fork. Depending on their policy settings, such nodes might not relay transactions that spend
+witness version 2 outputs or include them in blocks. The rules that apply after EC disabling only make spends invalid
+that are valid before it, so a disabling mechanism can be deployed as a soft fork as well.
 
-The rules apply to all witness version 2 outputs with a 32-byte witness program, including any that were created
-before deployment.
+The rules apply to all witness version 2 outputs with a 32-byte witness program, including any that were created before
+deployment.
 
 Wallets that accept Bech32m addresses of every witness version, as BIP 350 recommends, can send to P2TRv2 addresses
 without changes. Software that accepts only witness versions 0 and 1 needs an update to send to them. Wallets need to
 be updated to receive to and spend from P2TRv2 outputs.
 
 BIP 360 and BIP 460 assign different rules to the same outputs, namely witness version 2 with a 32-byte witness
-program. At most one of the three proposals can be deployed on that witness version. A key path spend that opts out
-of aggregation in BIP 460 is identical to a P2TRv2 key path spend before EC disabling, but BIP 460 defines no EC
+program. At most one of the three proposals can be deployed on that witness version. Witness versions are
+[expected][bips2212] to be used in the order in which proposals are deployed, so this proposal may end up on witness
+version 2 or on the next unencumbered version available when it is deployed. A key path spend that opts out of
+aggregation in BIP 460 is identical to a P2TRv2 key path spend before EC disabling, but BIP 460 defines no EC
 disabling.
 
 ## Security considerations
 
 **A P2TRv2 output is not protected by its type alone.** Its public key is on chain from the moment the output is
-created. Until EC disabling is in effect, a CRQC can spend it through the key path. The protection P2TRv2 offers
-depends on EC disabling taking effect before a CRQC exists, and this document provides no mechanism for that.
+created. Until EC disabling is in effect, a CRQC can spend it through the key path.
 
 **Outputs without a suitable script path become unspendable.** After EC disabling, an output can only be spent through
-a leaf that executes no EC signature check. An output without such a leaf is unspendable for good, and using the
-output type that way is incorrect. Tapscript currently has no means other than BIP 340 signatures to bind a spend to
-a transaction, so until a PQ signature opcode exists no such leaf offers the protection of a signature.
-
-**A leaf that requires both kinds of signature does not survive EC disabling.** A leaf that requires an EC signature
-and a PQ signature can be spent until EC disabling takes effect and never afterwards, and tests that are run before EC
-disabling do not show it. An output whose only script paths are of this kind is lost like an output without a script
-path. This document asks proposals that add PQ signature checks to make such leaves impossible to write. Whether a
-proposal does so is to be verified before its signature checks are used in P2TRv2 outputs.
-
-**Upgrade mechanisms are not placeholders.** A leaf that relies on an `OP_SUCCESSx` opcode, a leaf version or a public
-key type without assigned rules is spendable by anyone who learns the leaf, before and after EC disabling. Committing
-to such a leaf in the hope that rules will be assigned later puts the output at risk.
+a leaf that executes no EC signature check. An output without such a leaf is unspendable for good. A leaf that requires
+both an EC signature and a PQ signature is not such a leaf, and tests that are run before EC disabling do not show the
+difference. Tapscript currently has no means other than BIP 340 signatures to bind a spend to a transaction, so until a
+PQ signature opcode exists no leaf offers the protection of a signature after EC disabling.
 
 **Scripts and protocols that depend on EC signatures stop working.** Multisignature leaves, key aggregation, adaptor
 signatures and contract protocols that rely on BIP 340 signatures have no spending path after EC disabling unless they
-also provide one that satisfies the rules above. Protocols with time-sensitive spending paths need to account for EC
-disabling taking effect while a contract is open.
+also provide one that executes no EC signature check. Protocols with time-sensitive spending paths need to account for
+EC disabling taking effect while a contract is open.
 
 **Outputs that the recipient did not ask for.** Anyone can create a P2TRv2 output for any 32-byte witness program,
 including the taproot output key behind someone's Taproot address. Such an output is subject to EC disabling like any
@@ -427,10 +372,6 @@ deployed together with a specification of PQ signature checks for script path sp
 this document, and with at least one disabling mechanism, so that the expectation of EC disabling is part of the
 consensus rules from the start. The [Tripwire][tripwire], which is specified in a separate document, is meant to be
 that mechanism.
-
-Because other proposals also specify witness version 2, the witness version is to be settled before deployment. Witness
-versions are [expected][bips2212] to be used in the order in which proposals are deployed, so this proposal may end up
-on witness version 2 or on the next unencumbered version available when it is deployed.
 
 ## Changelog
 
